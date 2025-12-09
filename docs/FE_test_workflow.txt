@@ -1,0 +1,2 @@
+https://chatgpt.com/g/g-z9dLWHPID-xcodegpt/c/6925b6e4-d528-8333-a879-e3e202e24022
+  'Please generalize the workflow from starting the server to running the app in the simulator'

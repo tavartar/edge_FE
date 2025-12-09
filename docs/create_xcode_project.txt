@@ -1,0 +1,32 @@
+larifications for starting fresh and importing your code
+
+Great questions. Here’s how to cleanly start over and the best way to bring your existing folders into a new project.
+
+1) Remove the recently created “Edge_FE_1” project and start from scratch
+If you just created a test project and want to fully reset:
+
+• Quit Xcode to avoid file locks.
+• In Finder, locate the project folder you created (e.g., /Users/anhnguyen/mtv/edge_FE_1/).
+• Delete the entire folder that contains:
+   • Edge_FE_1.xcodeproj
+   • Any Edge_FE_1 subfolders (like Edge_FE_1/ sources if Xcode created them)
+   • The workspace file if it exists (Edge_FE_1.xcworkspace) — typically only if you used CocoaPods or created one manually.
+• Empty Trash if you want a hard reset.
+• Now you can create a brand-new project again via Xcode: File > New > Project…
+
+Tip: If you only want to remove it from Xcode’s “Welcome” recent projects list (without deleting files), you can hover over the project in the Welcome window and click the “x” next to its path. But to truly start from scratch, delete the folder from disk as described.
+
+2) Drag & drop: single trip vs individual files
+You do NOT need to drag each file individually. You can drag entire folders in one go. Here’s how to do it cleanly:
+
+• In your new Xcode project, create groups if you want (optional — you can also let Xcode create them from the folders):
+   • Right-click the project in the Navigator > New Group > create App, Audio, Core. You can also create nested groups like Core/Audio and Core/Networking.
+• In Finder, select the folders from your existing codebase:
+   • edge_FE/App
+   • edge_FE/Audio
+   • edge_FE/Core
+• Drag these three folders together into the Project Navigator (onto your project or onto a specific group if you made them).
+• In the import dialog:
+   • Check “Copy items if needed” if you want the new project to own copies. If you prefer to reference the original files in place, leave it unchecked.
+   • Choose “Create groups” (recommended). This gives you the standard yellow group folders in Xcode and is how most projects are organized.
+   • Ensure the “Add to targets” checkbox for your ap

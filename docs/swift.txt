@@ -1,0 +1,1027 @@
+
+📄 /Users/anhnguyen/mtv/edge_FE/Core/Networking/PseudoWebRTCClient.swift
+──────────────────────────────
+//
+//  PseudoWebRTCClient.swift
+//
+
+import Foundation
+
+class PseudoWebRTCClient {
+    func send(frame: Data) {
+        // In real case, encode and send via WebRTC
+        print("Sending frame over WebRTC (mock): \(frame.count) bytes")
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/Core/Networking/EdgeWS.swift
+──────────────────────────────
+//
+//  EdgeWS.swift
+//
+
+import Foundation
+
+class EdgeWS {
+    var webSocketTask: URLSessionWebSocketTask?
+
+    func connect() {
+        let url = URL(string: "ws://localhost:3001/ws")!
+        webSocketTask = URLSession.shared.webSocketTask(with: url)
+        webSocketTask?.resume()
+
+        listen()
+    }
+
+    func listen() {
+        webSocketTask?.receive { result in
+            switch result {
+            case .failure(let error):
+                print("WS error: \(error)")
+            case .success(let message):
+                switch message {
+                case .data(let data):
+                    print("Received binary: \(data.count) bytes")
+                case .string(let text):
+                    print("Received text: \(text)")
+                @unknown default:
+                    break
+                }
+            }
+
+            self.listen() // Recursive call to keep listening
+        }
+    }
+
+    func send(data: Data) {
+        let message = URLSessionWebSocketTask.Message.data(data)
+        webSocketTask?.send(message) { error in
+            if let error = error {
+                print("Send error: \(error)")
+            }
+        }
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/Core/WebSocketClient.swift
+──────────────────────────────
+// edge_FE/Core/WebSocketClient.swift
+import Foundation
+
+final class WebSocketClient: NSObject {
+    private var ws: URLSessionWebSocketTask?
+    private let url: URL
+
+    var onConnected: (() -> Void)?
+    var onDisconnected: (() -> Void)?
+    var onEvent: (([String: Any]) -> Void)?
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    func connect() {
+        let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
+        ws = session.webSocketTask(with: url)
+        ws?.resume()
+        listen()
+    }
+
+    func disconnect() {
+        ws?.cancel(with: .goingAway, reason: nil)
+    }
+
+    func send(json: [String: Any]) {
+        guard let ws = ws else { return }
+        if let data = try? JSONSerialization.data(withJSONObject: json) {
+            let msg = URLSessionWebSocketTask.Message.data(data)
+            ws.send(msg) { error in
+                if let error = error {
+                    print("WS Send error: \(error)")
+                }
+            }
+        }
+    }
+
+    private func listen() {
+        ws?.receive { [weak self] result in
+            switch result {
+            case .failure(let err):
+                print("WS Receive error: \(err)")
+                self?.onDisconnected?()
+            case .success(let msg):
+                switch msg {
+                case .data(let data):
+                    if let obj = try? JSONSerialization.jsonObject(with: data),
+                       let dict = obj as? [String: Any] {
+                        self?.onEvent?(dict)
+                    }
+                case .string(let text):
+                    if let data = text.data(using: .utf8),
+                       let obj = try? JSONSerialization.jsonObject(with: data),
+                       let dict = obj as? [String: Any] {
+                        self?.onEvent?(dict)
+                    }
+                @unknown default:
+                    break
+                }
+                self?.listen()
+            }
+        }
+    }
+}
+
+extension WebSocketClient: URLSessionWebSocketDelegate {
+    func urlSession(_ session: URLSession,
+                    webSocketTask: URLSessionWebSocketTask,
+                    didOpenWithProtocol protocol: String?) {
+        print("[WS] Connected")
+        onConnected?()
+    }
+
+    func urlSession(_ session: URLSession,
+                    webSocketTask: URLSessionWebSocketTask,
+                    didCloseWith closeCode: URLSessionWebSocketTask.CloseCode,
+                    reason: Data?) {
+        print("[WS] Disconnected")
+        onDisconnected?()
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/Core/Audio/AudioStreamer.swift
+──────────────────────────────
+//
+//  AudioStreamer.swift
+//
+
+import Foundation
+
+class AudioStreamer {
+    let mic = MicRecorder()
+
+    func streamLoop() {
+        mic.startRecording()
+
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+            if let frame = self.mic.getCurrentFrame() {
+                // Send frame over WS
+                print("Streaming frame: \(frame.count) bytes")
+            }
+        }
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/Core/Audio/MicRecorder.swift
+──────────────────────────────
+//
+//  MicRecorder.swift
+//
+
+import Foundation
+import AVFoundation
+
+class MicRecorder: NSObject, AVAudioRecorderDelegate {
+    var recorder: AVAudioRecorder?
+
+    func startRecording() {
+        let settings = [
+            AVFormatIDKey: Int(kAudioFormatLinearPCM),
+            AVSampleRateKey: 48000,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false
+        ] as [String : Any]
+
+        let url = URL(fileURLWithPath: "/dev/null")
+
+        do {
+            recorder = try AVAudioRecorder(url: url, settings: settings)
+            recorder?.delegate = self
+            recorder?.isMeteringEnabled = true
+            recorder?.record()
+        } catch {
+            print("Failed to start mic recording")
+        }
+    }
+
+    func stopRecording() {
+        recorder?.stop()
+    }
+
+    func getCurrentFrame() -> Data? {
+        // Placeholder for actual audio capture
+        return Data()
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/KaraokeSongRegistrationView.swift
+──────────────────────────────
+// edge_FE/App/KaraokeSongRegistrationView.swift
+import SwiftUI
+import MtvProtocol
+
+struct KaraokeSongRegistrationView: View {
+    @EnvironmentObject var vm: ViewModel
+
+    @State private var songTitle = ""
+    @State private var youtubeURL = ""
+    @State private var tone = "Male"
+    @State private var producer = ""
+
+    let toneOptions = ["Male", "Female"]
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Karaoke Song Registration").font(.title3).bold()
+
+            TextField("Song Title", text: $songTitle)
+                .textFieldStyle(.roundedBorder)
+
+            TextField("YouTube Link/ID (Optional)", text: $youtubeURL)
+                .textFieldStyle(.roundedBorder)
+
+            Picker("Tone", selection: $tone) {
+                ForEach(toneOptions, id: \.self) {
+                    Text($0)
+                }
+            }
+
+            TextField("Producer", text: $producer)
+                .textFieldStyle(.roundedBorder)
+
+            Button("Submit Song") {
+                vm.submitKaraokeSong(title: songTitle, youtubeURL: youtubeURL, tone: tone, producer: producer)
+            }
+            .disabled(songTitle.isEmpty)
+            .buttonStyle(.borderedProminent)
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/AudioLevelMeter.swift
+──────────────────────────────
+// edge_FE/App/AudioLevelMeter.swift
+import SwiftUI
+
+struct AudioLevelMeter: View {
+    let level: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width * CGFloat(min(max(level, 0), 1))
+            Rectangle()
+                .fill(Color.green)
+                .frame(width: w)
+                .animation(.easeOut, value: level)
+        }
+        .background(Color.gray.opacity(0.2))
+        .cornerRadius(4)
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/PostSessionSummaryView.swift
+──────────────────────────────
+import SwiftUI
+
+struct PostSessionSummaryView: View {
+    @EnvironmentObject var vm: ViewModel
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("🎉 Session Complete")
+                .font(.largeTitle)
+                .bold()
+
+            if let message = vm.outroMessage {
+                Text("💬 \(message)")
+                    .font(.body)
+                    .padding()
+                    .background(Color.yellow.opacity(0.2))
+                    .cornerRadius(8)
+            }
+
+            if let score = vm.karaokeScore {
+                KaraokeResultsView(score: score.score, pitch: score.pitch_accuracy, section: score.section)
+            }
+
+            if !vm.bauCuaResult.isEmpty {
+                BauCuaResultsView(results: vm.bauCuaResult)
+            }
+
+            Button("Request Outro Again") {
+                vm.requestOutroMessage()
+            }
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/Bindings.swift
+──────────────────────────────
+struct KaraokePerformanceScoredPayload: Codable {
+    let user_id: String
+    let song_id: String
+    let score: Double
+    let comments: String
+}
+
+struct BcccRoundResultPayload: Codable {
+    let round_number: Double
+    let symbol_results: [String]
+    struct BcccRoundResultPayload_Payouts: Codable {
+        let user_id: String
+        let amount: Double
+    }
+    let payouts: [BcccRoundResultPayload_Payouts]
+}
+
+struct SystemOutroMessagePayload: Codable {
+    let message: String
+}
+📄 /Users/anhnguyen/mtv/edge_FE/App/ViewModel.swift
+──────────────────────────────
+// ViewModel.swift
+import Foundation
+import SwiftUI
+
+class ViewModel: ObservableObject {
+    @Published var isConnected: Bool = false
+    @Published var currentUserID: String = ""
+    @Published var userDisplayName: String = ""
+    @Published var karaokeScore: karaoke_scoring_updatePayload? = nil
+    @Published var bauCuaResult: [String: Int] = [:]
+    @Published var outroMessage: String? = nil
+    @Published var currentPhase: SessionPhase = .pre
+
+    var sessionID: String = ""
+    var ws: WebSocketClient?
+
+    func connectWS() {
+        ws = WebSocketClient()
+        ws?.connect()
+
+        ws?.onConnected = {
+            DispatchQueue.main.async {
+                self.isConnected = true
+            }
+        }
+
+        ws?.onDisconnected = {
+            DispatchQueue.main.async {
+                self.isConnected = false
+            }
+        }
+
+        ws?.onEventData = { data in
+            do {
+                let event = try JSONDecoder().decode(ProtocolEvent.self, from: data)
+                switch (event.namespace, event.event) {
+
+                case ("phone", PhoneEvent.phone_user_registered.rawValue):
+                    if let payload = PayloadRegistry.decode(namespace: "phone", event: "phone_user_registered", payload: event.payload.rawValue) as? phone_user_registeredPayload {
+                        DispatchQueue.main.async {
+                            self.currentUserID = payload.user_id
+                            self.userDisplayName = payload.user_name
+                            print("Registered as \(payload.user_name) in group \(payload.group_id)")
+                        }
+                    }
+
+                case ("karaoke", KaraokeEvent.karaoke_song_registration_accepted.rawValue):
+                    if let payload = PayloadRegistry.decode(namespace: "karaoke", event: "karaoke_song_registration_accepted", payload: event.payload.rawValue) as? karaoke_song_registration_acceptedPayload {
+                        print("✅ Song accepted: \(payload.song_title) for \(payload.member_name)")
+                    }
+
+                // 🎤 Karaoke scoring update
+                case ("karaoke", KaraokeEvent.karaoke_scoring_update.rawValue):
+                    if let payload = PayloadRegistry.decode(namespace: "karaoke", event: "karaoke_scoring_update", payload: event.payload.rawValue) as? karaoke_scoring_updatePayload {
+                        DispatchQueue.main.async {
+                            self.karaokeScore = payload
+                        }
+                    }
+
+                case ("bccc", BcccEvent.bccc_session_configured.rawValue):
+                    if let payload = PayloadRegistry.decode(namespace: "bccc", event: "bccc_session_configured", payload: event.payload.rawValue) as? bccc_session_configuredPayload {
+                        print("✅ Bầu Cua session created: \(payload.session_name) by host \(payload.host_id)")
+                    }
+
+                // 🎲 Bầu Cua results
+                case ("bccc", BcccEvent.bccc_vote_results.rawValue):
+                    if let payload = PayloadRegistry.decode(namespace: "bccc", event: "bccc_vote_results", payload: event.payload.rawValue) as? bccc_vote_resultsPayload {
+                        if let decoded = payload.results.mapValues({ ($0.value as? Int) ?? 0 }) as? [String: Int] {
+                            DispatchQueue.main.async {
+                                self.bauCuaResult = decoded
+                            }
+                        }
+                    }
+
+                // 🔄 System phase change
+                case ("system", "system_phase_changed"):
+                    if let payload = event.payload.rawValue as? [String: Any],
+                       let phaseRaw = payload["phase"] as? String,
+                       let newPhase = SessionPhase(rawValue: phaseRaw) {
+                        DispatchQueue.main.async {
+                            self.currentPhase = newPhase
+                            print("🔄 Phase changed to: \(newPhase)")
+                        }
+                    }
+
+                // 💬 Outro message from AI
+                case ("system", "system_outro_message"):
+                    if let payload = event.payload.rawValue as? [String: Any],
+                       let msg = payload["message"] as? String {
+                        DispatchQueue.main.async {
+                            self.outroMessage = msg
+                        }
+                    }
+
+                default:
+                    print("Unhandled event: \(event.namespace).\(event.event)")
+                }
+            } catch {
+                print("❌ Failed to decode protocol event: \(error)")
+            }
+        }
+    }
+
+    func requestOutroMessage() {
+        let event = ProtocolEvent(
+            namespace: "system",
+            event: "system_generate_outro",
+            direction: "c→s",
+            phase: "post",
+            payload: try! AnyCodable(["session_id": sessionID])
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    // MARK: - USER REGISTRATION
+    func sendJoinRoom(userName: String, groupCode: String) {
+        let payload = phone_join_roomPayload(
+            user_name: userName,
+            room_code: groupCode,
+            device_id: UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
+        )
+
+        let event = ProtocolEvent(
+            namespace: "phone",
+            event: PhoneEvent.phone_join_room.rawValue,
+            direction: "c→s",
+            phase: "pre_session",
+            payload: try! AnyCodable(payload)
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    // MARK: - KARAOKE REGISTRATION
+    func submitKaraokeSong(title: String, youtubeURL: String, tone: String, producer: String) {
+        let payload = karaoke_song_registeredPayload(
+            user_id: currentUserID,
+            member_name: userDisplayName,
+            song_title: title,
+            youtube_id: youtubeURL.isEmpty ? nil : youtubeURL,
+            tone: tone,
+            producer: producer
+        )
+
+        let event = ProtocolEvent(
+            namespace: "karaoke",
+            event: KaraokeEvent.karaoke_song_registered.rawValue,
+            direction: "c→s",
+            phase: "pre_session",
+            payload: try! AnyCodable(payload)
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    // MARK: - BCCC SESSION SETUP
+    func submitBauCuaSetup(sessionName: String, minBet: String, maxBet: String, rounds: String, currency: String) {
+        guard let min = Int(minBet), let max = Int(maxBet), let roundCount = Int(rounds) else {
+            print("Invalid number input")
+            return
+        }
+
+        let payload = bccc_session_setupPayload(
+            session_name: sessionName,
+            min_bet: Double(min),
+            max_bet: Double(max),
+            rounds: Double(roundCount),
+            currency: currency
+        )
+
+        let event = ProtocolEvent(
+            namespace: "bccc",
+            event: BcccEvent.bccc_session_setup.rawValue,
+            direction: "c→s",
+            phase: "pre_session",
+            payload: try! AnyCodable(payload)
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    func startKaraokeSong(singerID: String) {
+        let payload = karaoke_song_startedPayload(song_id: singerID)
+
+        let event = ProtocolEvent(
+            namespace: "karaoke",
+            event: KaraokeEvent.karaoke_song_started.rawValue,
+            direction: "c→s",
+            phase: "in_session",
+            payload: try! AnyCodable(payload)
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    func completeKaraokeSong(songID: String) {
+        let payload = karaoke_song_completedPayload(song_id: songID)
+
+        let event = ProtocolEvent(
+            namespace: "karaoke",
+            event: KaraokeEvent.karaoke_song_completed.rawValue,
+            direction: "c→s",
+            phase: "in_session",
+            payload: try! AnyCodable(payload)
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+
+    func openBauCuaBetting() {
+        let event = ProtocolEvent(
+            namespace: "bccc",
+            event: BcccEvent.bccc_vote_opened.rawValue,
+            direction: "c→s",
+            phase: "in_session",
+            payload: try! AnyCodable(bccc_vote_openedPayload(vote_id: "round1"))
+        )
+        ws?.send(json: event)
+    }
+
+    func closeBauCuaBetting() {
+        let event = ProtocolEvent(
+            namespace: "bccc",
+            event: BcccEvent.bccc_vote_closed.rawValue,
+            direction: "c→s",
+            phase: "in_session",
+            payload: try! AnyCodable(bccc_vote_closedPayload(vote_id: "round1"))
+        )
+        ws?.send(json: event)
+    }
+
+    func rollBauCuaDice() {
+        let result = ["Fish", "Tiger", "Crab"]
+
+        let event = ProtocolEvent(
+            namespace: "bccc",
+            event: "bccc_roll_result",
+            direction: "c→s",
+            phase: "in_session",
+            payload: try! AnyCodable(["symbols": result])
+        )
+
+        if let data = try? JSONEncoder().encode(event) {
+            ws?.send(data: data)
+        }
+    }
+}
+
+// MARK: - SessionPhase Enum
+enum SessionPhase: String {
+    case pre, inSession = "in", post, unknown
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/BauCuaLeaderPanel.swift
+──────────────────────────────
+// edge_FE/App/BauCuaLeaderPanel.swift
+import SwiftUI
+import MtvProtocol
+
+struct BauCuaLeaderPanel: View {
+    @EnvironmentObject var vm: ViewModel
+
+    @State private var isRoundActive = false
+    @State private var rollResult: [String] = []
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("🎲 Bầu Cua Host Panel")
+                .font(.headline)
+
+            if isRoundActive {
+                Button("Roll Dice") {
+                    vm.rollBauCuaDice()
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button("Start Round") {
+                    isRoundActive = true
+                    vm.openBauCuaBetting()
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Button("Close Voting") {
+                vm.closeBauCuaBetting()
+            }
+
+            if !rollResult.isEmpty {
+                Text("🎯 Roll Result: \(rollResult.joined(separator: ", "))")
+            }
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/UserGroupJoinView.swift
+──────────────────────────────
+// edge_FE/App/UserGroupJoinView.swift
+import SwiftUI
+import MtvProtocol
+
+struct UserGroupJoinView: View {
+    @EnvironmentObject var vm: ViewModel
+    @State private var userName = ""
+    @State private var groupCode = ""
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Join a Group").font(.headline)
+
+            TextField("Your Name", text: $userName)
+                .textFieldStyle(.roundedBorder)
+            TextField("Group Code or New Group", text: $groupCode)
+                .textFieldStyle(.roundedBorder)
+
+            Button("Join") {
+                vm.sendJoinRoom(userName: userName, groupCode: groupCode)
+            }
+            .disabled(userName.isEmpty || groupCode.isEmpty)
+            .buttonStyle(.borderedProminent)
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/RoleSelectionView.swift
+──────────────────────────────
+// edge_FE/App/RoleSelectionView.swift
+import SwiftUI
+
+struct RoleSelectionView: View {
+    @Binding var isLeader: Bool
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Select Role")
+                .font(.title2)
+                .bold()
+
+            Picker("Role", selection: $isLeader) {
+                Text("Leader").tag(true)
+                Text("Member").tag(false)
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/KaraokeLeaderPanel.swift
+──────────────────────────────
+// edge_FE/App/KaraokeLeaderPanel.swift
+import SwiftUI
+import MtvProtocol
+
+struct KaraokeLeaderPanel: View {
+    @EnvironmentObject var vm: ViewModel
+    @State private var nextPerformer: String = ""
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("🎤 Karaoke Control Panel")
+                .font(.headline)
+
+            TextField("Next Performer", text: $nextPerformer)
+                .textFieldStyle(.roundedBorder)
+
+            Button("Start Song") {
+                vm.startKaraokeSong(singerID: nextPerformer)
+            }
+            .buttonStyle(.borderedProminent)
+
+            Button("Complete Song") {
+                vm.completeKaraokeSong(songID: "demo123")
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/KaraokeResultsView.swift
+──────────────────────────────
+// edge_FE/App/KaraokeResultsView.swift
+import SwiftUI
+import MtvProtocol
+
+struct KaraokeResultsView: View {
+    let score: Double
+    let pitch: Double
+    let section: String
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("🎤 Karaoke Score")
+                .font(.title2).bold()
+
+            Text("Section: \(section)")
+            Text("Pitch Accuracy: \(pitch, specifier: "%.2f")%")
+            Text("Total Score: \(score, specifier: "%.2f")")
+
+            Spacer()
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/BauCuaSetupView.swift
+──────────────────────────────
+// edge_FE/App/BauCuaSetupView.swift
+import SwiftUI
+import MtvProtocol
+
+struct BauCuaSetupView: View {
+    @EnvironmentObject var vm: ViewModel
+
+    @State private var sessionName = ""
+    @State private var minBet = ""
+    @State private var maxBet = ""
+    @State private var rounds = ""
+    @State private var currency = "Points"
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Setup Bầu Cua Game").font(.title3).bold()
+
+            TextField("Session Name", text: $sessionName)
+                .textFieldStyle(.roundedBorder)
+
+            TextField("Min Bet", text: $minBet)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+
+            TextField("Max Bet", text: $maxBet)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+
+            TextField("Rounds", text: $rounds)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+
+            TextField("Currency (e.g. Points, Tokens)", text: $currency)
+                .textFieldStyle(.roundedBorder)
+
+            Button("Create Game Session") {
+                vm.submitBauCuaSetup(sessionName: sessionName, minBet: minBet, maxBet: maxBet, rounds: rounds, currency: currency)
+            }
+            .disabled(sessionName.isEmpty || minBet.isEmpty || maxBet.isEmpty || rounds.isEmpty)
+            .buttonStyle(.borderedProminent)
+        }
+        .padding()
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/ContentView.swift
+──────────────────────────────
+// ContentView.swift
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject var vm: ViewModel
+    @State private var isLeader: Bool = false
+    @State private var selectedMode: SessionMode = .karaoke
+
+    var body: some View {
+        NavigationView {
+            VStack(spacing: 30) {
+
+                Text("Edge FE Demo")
+                    .font(.largeTitle)
+                    .bold()
+
+                // Connection Status
+                HStack {
+                    Circle()
+                        .fill(vm.isConnected ? Color.green : Color.red)
+                        .frame(width: 14, height: 14)
+
+                    Text(vm.isConnected ? "Connected" : "Disconnected")
+                        .font(.headline)
+                }
+
+                // Session ID Input
+                VStack(alignment: .leading) {
+                    Text("Session ID")
+                    TextField("Enter Session ID", text: $vm.sessionID)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                }.padding(.horizontal)
+
+                // Audio Level Meter
+                AudioLevelMeter(level: vm.audioLevel)
+                    .frame(height: 20)
+                    .padding(.horizontal)
+
+                // Buttons
+                HStack(spacing: 20) {
+                    Button("Connect WS") {
+                        vm.connectWS()
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button("Start Audio") {
+                        vm.startAudio()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button("Stop Audio") {
+                    vm.stopAudio()
+                }
+                .buttonStyle(.bordered)
+
+                // Role Selector
+                RoleSelectionView(isLeader: $isLeader)
+
+                // Demo Mode Picker
+                Picker("Demo Mode", selection: $selectedMode) {
+                    Text("Karaoke").tag(SessionMode.karaoke)
+                    Text("Bầu Cua").tag(SessionMode.bauCua)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                // Phase-based View Routing
+                switch vm.currentPhase {
+                case .pre:
+                    if isLeader {
+                        if selectedMode == .karaoke {
+                            KaraokeLeaderPanel()
+                        } else if selectedMode == .bauCua {
+                            BauCuaLeaderPanel()
+                        }
+                    } else {
+                        Text("Waiting for leader to start the session...")
+                            .foregroundColor(.gray)
+                            .italic()
+                    }
+
+                case .inSession:
+                    Text("🎬 Session in progress...")
+                        .font(.title2)
+                        .foregroundColor(.blue)
+
+                case .post:
+                    PostSessionSummaryView()
+
+                default:
+                    EmptyView()
+                }
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Edge FE")
+        }
+    }
+}
+
+
+📄 /Users/anhnguyen/mtv/edge_FE/App/AppMain.swift
+──────────────────────────────
+// edge_FE/App/AppMain.swift
+import SwiftUI
+
+@main
+struct EdgeFEApp: App {
+    init() {
+        print("🚀 EdgeFEApp launched")
+    }
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environmentObject(ViewModel())
+        }
+    }
+}
+
+📄 /Users/anhnguyen/mtv/edge_FE/Audio/MicrophoneCapture.swift
+──────────────────────────────
+// edge_FE/Audio/MicrophoneCapture.swift
+import AVFoundation
+
+final class MicrophoneCapture: NSObject {
+    private let engine = AVAudioEngine()
+    private let callback: ([Float], Float) -> Void
+    private var isRunning = false
+
+    init(callback: @escaping ([Float], Float) -> Void) {
+        self.callback = callback
+    }
+
+    func start() {
+        // Prevent double-start issues
+        guard !isRunning else { return }
+        isRunning = true
+
+        // ---------------------------
+        // 1. Configure Audio Session
+        // ---------------------------
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker])
+            try session.setActive(true)
+        } catch {
+            print("❌ Failed to configure AVAudioSession: \(error)")
+            isRunning = false
+            return
+        }
+
+        // ---------------------------
+        // 2. Prepare audio engine
+        // ---------------------------
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+
+        // Remove any previous taps (safety)
+        input.removeTap(onBus: 0)
+
+        input.installTap(onBus: 0,
+                         bufferSize: 1024,
+                         format: format) { [weak self] (buffer, _) in
+            guard let self = self else { return }
+            guard let channel = buffer.floatChannelData?[0] else { return }
+
+            let frameCount = Int(buffer.frameLength)
+            let samples = Array(UnsafeBufferPointer(start: channel, count: frameCount))
+
+            // RMS calculation for UI meter
+            let rms = sqrt(samples.map { $0 * $0 }.reduce(0, +) / Float(frameCount))
+
+            self.callback(samples, rms)
+        }
+
+        // ---------------------------
+        // 3. Start audio engine
+        // ---------------------------
+        do {
+            try engine.start()
+            print("🎙 MicrophoneCapture started.")
+        } catch {
+            print("❌ Failed to start AVAudioEngine: \(error)")
+            isRunning = false
+        }
+    }
+
+    func stop() {
+        guard isRunning else { return }
+        isRunning = false
+
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+
+        do {
+            try AVAudioSession.sharedInstance().setActive(false)
+        } catch {
+            print("⚠️ Failed to deactivate AVAudioSession: \(error)")
+        }
+
+        print("🛑 MicrophoneCapture stopped.")
+    }
+}
+

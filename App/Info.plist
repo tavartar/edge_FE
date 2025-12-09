@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- App identity -->
+    <key>CFBundleName</key>
+    <string>EdgeFE</string>
+    <key>CFBundleDisplayName</key>
+    <string>EdgeFE</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+
+    <!-- Required for SwiftUI apps -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <false/>
+    </dict>
+
+    <!-- iOS requirements -->
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+
+    <!-- 🎤 REQUIRED: Microphone permission -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>EdgeFE uses the microphone to stream audio to the server.</string>
+
+    <!-- Optional but recommended -->
+    <key>UIRequiresPersistentWiFi</key>
+    <false/>
+
+    <!-- App category (optional) -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+</dict>
+</plist>
+

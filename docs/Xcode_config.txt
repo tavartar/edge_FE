@@ -1,0 +1,2 @@
+'https://chatgpt.com/g/g-z9dLWHPID-xcodegpt/c/6925b6e4-d528-8333-a879-e3e202e24022
+  'Executable in the scheme settings was set to "None" — so Xcode built the app but didn’t know what to launch'
